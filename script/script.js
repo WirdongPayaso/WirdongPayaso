@@ -1,252 +1,214 @@
-// Menu Functions
-function openNav() {
-  document.getElementById("mySidebar").classList.add("open");
-  document.querySelector(".menu-toggle").classList.add("hidden"); // Hide button
-}
+/*
+  Cleaned, consolidated site script.
+  - Removes duplicate functions and listeners
+  - Guards DOM access
+  - Preserves public API: openNav, closeNav, toggleTheme, showSection
+*/
 
-function closeNav() {
-  document.getElementById("mySidebar").classList.remove("open");
-  document.querySelector(".menu-toggle").classList.remove("hidden"); // Show button
-}
+(() => {
+  'use strict';
 
-// Toggle collapsible sections
-document.querySelectorAll('.collapsible').forEach(header => {
-  header.addEventListener('click', () => {
-    const content = header.nextElementSibling; // <hr>
-    const nextContent = content.nextElementSibling; // .section-content
-
-    if (nextContent && nextContent.classList.contains('section-content')) {
-      nextContent.classList.toggle('active');
+  // ===== Utils =====
+  const utils = {
+    escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = String(text ?? '');
+      return div.innerHTML;
     }
-  });
-});
+  };
 
-// Dark Mode Toggle
-function toggleTheme() {
-  const body = document.body;
-  const themeToggle = document.querySelector('.theme-toggle');
-  if (body.classList.contains('dark')) {
-    body.className = 'light';
-    themeToggle.textContent = '◐';
-    localStorage.setItem('theme', 'light');
-  } else {
-    body.className = 'dark';
-    themeToggle.textContent = '◑';
-    localStorage.setItem('theme', 'dark');
+  // ===== Cached elements =====
+  const els = {
+    sidebar: document.getElementById('mySidebar'),
+    menuToggle: document.querySelector('.menu-toggle'),
+    themeToggle: document.querySelector('.theme-toggle'),
+    closeBtn: document.querySelector('.close-btn'),
+    sections: Array.from(document.querySelectorAll('.section')),
+    changelog: document.getElementById('changelog-content'),
+    blog: document.getElementById('blog-posts')
+  };
+
+  // ===== Menu =====
+  function openNav() {
+    els.sidebar?.classList.add('open');
+    els.menuToggle?.classList.add('hidden');
   }
-}
 
-// Restore theme on load
-document.addEventListener('DOMContentLoaded', () => {
-  const savedTheme = localStorage.getItem('theme') || 'light';
-  document.body.className = savedTheme;
-
-  const themeToggle = document.querySelector('.theme-toggle');
-  themeToggle.textContent = savedTheme === 'dark' ? '◑' : '◐';
-
-  // Attach event listeners
-  document.querySelector('.menu-toggle').addEventListener('click', openNav);
-  document.querySelector('.theme-toggle').addEventListener('click', toggleTheme);
-  document.querySelector('.close-btn').addEventListener('click', closeNav);
-
-  // Sidebar links
-  document.querySelectorAll('.sidebar a[data-section]').forEach(link => {
-    link.addEventListener('click', (e) => {
-      e.preventDefault();
-      const sectionId = link.getAttribute('data-section');
-      showSection(sectionId);
-    });
-  });
-
-  // Restore collapsible states (optional)
-  // Or just leave them collapsed by default
-});
-
-function showSection(id) {
-  closeNav();
-
-  // Hide all sections
-  document.querySelectorAll('.section').forEach(section => {
-    section.classList.remove('active');
-  });
-
-  // Show selected section
-  const target = document.getElementById(id);
-  if (target) {
-    target.classList.add('active');
+  function closeNav() {
+    els.sidebar?.classList.remove('open');
+    els.menuToggle?.classList.remove('hidden');
   }
-}
 
-  // Load changelogs from Changelog/Changelog.json
- async function loadChangelogPosts() {
-  try {
-    const response = await fetch('changelog/changelog.json');
-    if (!response.ok) throw new Error('Changelog not found');
+  function showSection(id) {
+    // Close menu (useful for mobile)
+    closeNav();
 
-    const posts = await response.json();
-    const container = document.getElementById('changelog-content');
+    // Hide all sections
+    els.sections.forEach(section => section.classList.remove('active'));
 
-    if (posts.length === 0) {
-      container.innerHTML = '<p><strong>Unfortunately, this one is empty or the developer is modifying this section.</strong></p>';
-      return;
+    // Show selected section
+    const target = id ? document.getElementById(id) : null;
+    target?.classList.add('active');
+  }
+
+  // ===== Theme =====
+  function applyTheme(theme) {
+    const normalized = theme === 'dark' ? 'dark' : 'light';
+    document.body.className = normalized;
+    if (els.themeToggle) {
+      els.themeToggle.textContent = normalized === 'dark' ? '◑' : '◐';
     }
+    localStorage.setItem('theme', normalized);
+  }
 
-    posts.forEach(post => {
-      const postEl = document.createElement('div');
-      postEl.className = 'changelog-post'; // Better class name
+  function toggleTheme() {
+    const next = document.body.classList.contains('dark') ? 'light' : 'dark';
+    applyTheme(next);
+  }
 
-      // Escape first, then replace \n
-      const contentWithBreaks = escapeHtml(post.content).replace(/\n/g, '<br>');
+  function initTheme() {
+    const saved = localStorage.getItem('theme') || 'light';
+    applyTheme(saved);
+  }
 
-      postEl.innerHTML = `
-        <h3>${escapeHtml(post.title)}</h3>
-        <strong>Posted: ${escapeHtml(post.date)}</strong>
-        <p>${contentWithBreaks}</p>
-      `;
-      container.appendChild(postEl);
+  // ===== Collapsibles =====
+  function initCollapsibles() {
+    document.querySelectorAll('.collapsible').forEach(header => {
+      header.addEventListener('click', () => {
+        const content = header.nextElementSibling?.nextElementSibling;
+        if (content && content.classList.contains('section-content')) {
+          content.classList.toggle('active');
+        }
+      });
     });
-  } catch (error) {
-    console.error('Failed to load changelog:', error);
-    document.getElementById('changelog-content').innerHTML = `
-      <p style="color: #888;">Temporarily unavailable due to errors.</p>
-    `;
   }
-}
 
-// Load only if changelog section exists
-document.addEventListener('DOMContentLoaded', () => {
-  const changelogSection = document.getElementById('changelog-content');
-  if (changelogSection) {
-    loadChangelogPosts();
+  // ===== Changelog =====
+  async function loadChangelogPosts() {
+    const container = els.changelog;
+    if (!container) return;
+    try {
+      const response = await fetch('changelog/changelog.json');
+      if (!response.ok) throw new Error('Changelog not found');
+
+      const posts = await response.json();
+      if (!Array.isArray(posts) || posts.length === 0) {
+        container.innerHTML = '<p><strong>Unfortunately, this one is empty or the developer is modifying this section.</strong></p>';
+        return;
+      }
+
+      container.innerHTML = '';
+      posts.forEach(post => {
+        const postEl = document.createElement('div');
+        postEl.className = 'changelog-post';
+
+        const title = utils.escapeHtml(post.title);
+        const date = utils.escapeHtml(post.date);
+        const content = utils.escapeHtml(post.content).replace(/\n/g, '<br>');
+
+        postEl.innerHTML = `
+          <h3>${title}</h3>
+          <strong>Posted: ${date}</strong>
+          <p>${content}</p>
+        `;
+        container.appendChild(postEl);
+      });
+    } catch (error) {
+      console.error('Failed to load changelog:', error);
+      container.innerHTML = '<p style="color:#888;">Temporarily unavailable due to errors.</p>';
+    }
   }
-});
 
-// Helper: Escape HTML to prevent XSS
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
-}
-
-    // Load blog posts from blog/blog.json
+  // ===== Blog =====
   async function loadBlogPosts() {
+    const container = els.blog;
+    if (!container) return;
     try {
       const response = await fetch('blog/blog.json');
       if (!response.ok) throw new Error('Blog not found');
 
       const posts = await response.json();
-      const container = document.getElementById('blog-posts');
-
-      if (posts.length === 0) {
+      if (!Array.isArray(posts) || posts.length === 0) {
         container.innerHTML = '<p>No posts yet.</p>';
         return;
       }
 
+      container.innerHTML = '';
       posts.forEach(post => {
         const postEl = document.createElement('div');
         postEl.className = 'blog-post';
 
-        // Convert \n to <br> for line breaks
-        const contentWithBreaks = post.content.replace(/\n/g, '<br>');
+        const title = utils.escapeHtml(post.title);
+        const date = utils.escapeHtml(post.date);
+        const content = utils.escapeHtml(post.content).replace(/\n/g, '<br>');
 
         postEl.innerHTML = `
-          <h3>${escapeHtml(post.title)}</h3>
-          <p class="blog-date">Posted: ${post.date}</p>
-          <div class="blog-content">${contentWithBreaks}</div>
+          <h3>${title}</h3>
+          <p class="blog-date">Posted: ${date}</p>
+          <div class="blog-content">${content}</div>
         `;
         container.appendChild(postEl);
       });
     } catch (error) {
       console.error('Failed to load blog:', error);
-      document.getElementById('blog-posts').innerHTML = `
-        <p style="color: #888;">Blog temporarily unavailable.</p>
-      `;
+      container.innerHTML = '<p style="color:#888;">Blog temporarily unavailable.</p>';
     }
   }
 
-  // Load only if blog section exists
-  document.addEventListener('DOMContentLoaded', () => {
-    const blogSection = document.getElementById('blog-posts');
-    if (blogSection) {
-      loadBlogPosts();
-    }
-  });
+  // ===== Clock =====
+  function updateTime() {
+    const now = new Date();
+    const hours = now.getHours() % 12 || 12;
+    const minutes = now.getMinutes().toString().padStart(2, '0');
+    const seconds = now.getSeconds().toString().padStart(2, '0');
+    const ampm = now.getHours() >= 12 ? 'PM' : 'AM';
+    const timeStr = `${hours}:${minutes}:${seconds} ${ampm}`;
 
-  // Helper: Escape HTML to prevent XSS
-  function escapeHtml(text) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-  }
-
-// Update Clock
-function updateTime() {
-  const now = new Date();
-
-  // Time: HH:MM:SS (12-hour format)
-  const hours = now.getHours() % 12 || 12;
-  const minutes = now.getMinutes().toString().padStart(2, '0');
-  const seconds = now.getSeconds().toString().padStart(2, '0');
-  const ampm = now.getHours() >= 12 ? 'PM' : 'AM';
-
-  const timeStr = `${hours}:${minutes}:${seconds} ${ampm}`;
-
-  // Date: Weekday, Month Day, Year
-  const dateStr = now.toLocaleDateString('en-US', {
-    weekday: 'long',
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric'
-  });
-
-  // Update HTML
-  const clockEl = document.querySelector('.time-display');
-  const dateEl = document.querySelector('.date-display');
-
-  if (clockEl) clockEl.textContent = timeStr;
-  if (dateEl) dateEl.textContent = dateStr;
-}
-
-// Run once at load
-updateTime();
-
-// Update every second
-setInterval(updateTime, 1000);
-
-// Dark Mode Toggle
-function toggleTheme() {
-  const body = document.body;
-  const themeToggle = document.querySelector('.theme-toggle');
-  if (body.classList.contains('dark')) {
-    body.className = 'light';
-    themeToggle.textContent = '◐';
-    localStorage.setItem('theme', 'light');
-  } else {
-    body.className = 'dark';
-    themeToggle.textContent = '◑';
-    localStorage.setItem('theme', 'dark');
-  }
-}
-
-// Restore theme on load
-document.addEventListener('DOMContentLoaded', () => {
-  const savedTheme = localStorage.getItem('theme') || 'light';
-  document.body.className = savedTheme;
-
-  const themeToggle = document.querySelector('.theme-toggle');
-  themeToggle.textContent = savedTheme === 'dark' ? '◑' : '◐';
-
-  // Attach event listeners
-  document.querySelector('.menu-toggle').addEventListener('click', openNav);
-  document.querySelector('.theme-toggle').addEventListener('click', toggleTheme);
-  document.querySelector('.close-btn').addEventListener('click', closeNav);
-
-  // Sidebar links
-  document.querySelectorAll('.sidebar a[data-section]').forEach(link => {
-    link.addEventListener('click', (e) => {
-      e.preventDefault();
-      const sectionId = link.getAttribute('data-section');
-      showSection(sectionId);
+    const dateStr = now.toLocaleDateString('en-US', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric'
     });
+
+    const clockEl = document.querySelector('.time-display');
+    const dateEl = document.querySelector('.date-display');
+    if (clockEl) clockEl.textContent = timeStr;
+    if (dateEl) dateEl.textContent = dateStr;
+  }
+
+  // ===== Wiring =====
+  function initEvents() {
+    els.menuToggle?.addEventListener('click', openNav);
+    els.themeToggle?.addEventListener('click', toggleTheme);
+    els.closeBtn?.addEventListener('click', closeNav);
+
+    document.querySelectorAll('.sidebar a[data-section]').forEach(link => {
+      link.addEventListener('click', (e) => {
+        e.preventDefault();
+        const sectionId = link.getAttribute('data-section');
+        if (sectionId) showSection(sectionId);
+      });
+    });
+  }
+
+  document.addEventListener('DOMContentLoaded', () => {
+    initTheme();
+    initCollapsibles();
+    initEvents();
+
+    // Dynamic content
+    loadChangelogPosts();
+    loadBlogPosts();
+
+    // Clock
+    updateTime();
+    setInterval(updateTime, 1000);
   });
-});
+
+  // ===== Public API =====
+  window.openNav = openNav;
+  window.closeNav = closeNav;
+  window.toggleTheme = toggleTheme;
+  window.showSection = showSection;
+})();
